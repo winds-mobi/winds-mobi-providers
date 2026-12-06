@@ -29,7 +29,9 @@ class Gxaircom(Provider):
                     )
                     measure_key = arrow.get(station["DT"], "YYYY-MM-DD HH:mm:ss").int_timestamp
 
-                    if not self.has_measure(winds_station, measure_key):
+                    if all(station.get(k) is not None for k in ("wDir", "wSpeed", "wGust")) and not self.has_measure(
+                        winds_station, measure_key
+                    ):
                         measure = self.create_measure(
                             station=winds_station,
                             _id=measure_key,
