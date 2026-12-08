@@ -8,11 +8,12 @@ Canada, Kananaskis Country, Alberta, Yukon, Avalanche Québec and its own statio
 names the original owner.
 
 - `/stations` lists all stations, with name, location, elevation and timezone.
-- `/stations/{id}/measurements?fromDate=...&toDate=...` returns the hourly measurements of one station (the last 7
-  days when no dates are given). Wind speeds are in km/h.
+- `/stations/{id}/measurements?fromDate=...&toDate=...` returns the measurements of one station (the last 7 days
+  when no dates are given). Wind speeds are in km/h.
 
-Measures are stamped on the hour and published 0 to ~80 minutes later, depending on the station. The provider runs
-every 5 minutes to show each new measure soon after it's published.
+Most stations report hourly, stamped on the hour; a few BC MoTI stations report every 15 minutes. Measures are
+published 0 to ~80 minutes after their timestamp, depending on the station. The provider runs every 15 minutes.
+Details: https://github.com/winds-mobi/winds-mobi-providers/issues/180
 
 Terms: waiting for Avalanche Canada's written agreement, see https://github.com/winds-mobi/winds-mobi-providers/issues/180
 """
@@ -26,11 +27,11 @@ from winds_mobi_provider import Q_, Pressure, Provider, ProviderException, Stati
 
 API_URL = "https://weather.prod.avalanche.ca"
 
-# Measurements are hourly: fetching the last few hours is enough to fill short gaps
+# Measurements are (mostly) hourly: fetching the last few hours is enough to fill short gaps
 RECENT_HOURS = 6
 
-# The provider runs every 5 minutes: the request dates change with each run
-RUN_MINUTES = 5
+# The provider runs every 15 minutes: the request dates change with each run
+RUN_MINUTES = 15
 
 
 def recent_dates(now: arrow.Arrow) -> dict:
