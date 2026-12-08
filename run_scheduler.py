@@ -51,6 +51,7 @@ def run_scheduler():
     for provider_job in [
         # Alphabetical order
         ("providers.aletsch:aletsch", 5),
+        ("providers.avalanchecanada:avalanchecanada", 20),
         ("providers.borntofly:borntofly", 5),
         ("providers.ffvl:ffvl", 5),
         ("providers.gxaircom:gxaircom", 5),
