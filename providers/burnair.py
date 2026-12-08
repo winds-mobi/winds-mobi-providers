@@ -32,6 +32,8 @@ class Burnair(Provider):
                         longitude=longitude,
                         status=StationStatus(station["status"]),
                         altitude=station.get("alt"),
+                        # A link to the station on the burnair Map; without one, winds.mobi links to provider_url
+                        url=station.get("url"),
                     )
                     station_id = winds_station["_id"]
 

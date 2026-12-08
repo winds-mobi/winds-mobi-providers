@@ -20,6 +20,7 @@ FEED = {
             "alt": 627,
             "status": "green",
             "loc": {"type": "Point", "coordinates": [8.029703, 46.619611]},
+            "url": {"default": "https://map.burnair.cloud/?layer=mw&id=fanet-ba-4"},
             "last": {"_id": 1793872200, "w-dir": 226, "w-avg": 1, "w-max": 4},
             "historic": [
                 {"_id": 1793872200, "w-dir": 226, "w-avg": 1, "w-max": 4},
@@ -73,6 +74,16 @@ def test_save_station(provider, feed):
     assert grund["longitude"] == 8.029703
     assert grund["status"] == StationStatus.GREEN
     assert grund["altitude"] == 627
+
+
+def test_station_url(provider, feed):
+    provider.process_data()
+
+    assert provider.save_station.call_args_list[0].kwargs["url"] == {
+        "default": "https://map.burnair.cloud/?layer=mw&id=fanet-ba-4"
+    }
+    # Without a url in the feed, save_station falls back to provider_url
+    assert provider.save_station.call_args_list[1].kwargs["url"] is None
 
 
 def test_missing_altitude_is_left_to_winds_mobi(provider, feed):
