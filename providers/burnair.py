@@ -36,7 +36,9 @@ class Burnair(Provider):
                     measures = []
                     for measure in reversed(station["historic"]):
                         measure_key = measure["_id"]
-                        if not self.has_measure(winds_station, measure_key):
+                        if all(
+                            measure.get(k) is not None for k in ("w-dir", "w-avg", "w-max")
+                        ) and not self.has_measure(winds_station, measure_key):
                             try:
                                 measures.append(
                                     self.create_measure(

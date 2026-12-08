@@ -109,6 +109,29 @@ def test_known_measures_are_skipped(provider, feed):
     assert [measure["_id"] for measure in measures] == [1793872200]
 
 
+def test_measures_with_missing_values_are_skipped(provider):
+    feed = {
+        "stations": [
+            {
+                **FEED["stations"][0],
+                "historic": [
+                    {"_id": 1793872200, "w-dir": 226, "w-avg": None, "w-max": 4},
+                    {"_id": 1793871600, "w-dir": 220, "w-avg": 2, "w-max": 5},
+                ],
+            }
+        ]
+    }
+    with mock.patch("providers.burnair.requests.get") as get:
+        get.return_value.json.return_value = feed
+        provider.log = mock.Mock()
+
+        provider.process_data()
+
+    _, measures = provider.insert_measures.call_args_list[0].args
+    assert [measure["_id"] for measure in measures] == [1793871600]
+    provider.log.exception.assert_not_called()
+
+
 def test_failing_station_does_not_stop_the_others(provider, feed):
     provider.save_station.side_effect = [Exception("Boom"), {"_id": "burnair-2"}]
 
