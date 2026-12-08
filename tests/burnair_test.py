@@ -84,7 +84,8 @@ def test_missing_altitude_is_left_to_winds_mobi(provider, feed):
 def test_station_names(provider, feed):
     provider.process_data()
 
-    # The lambda closes over the loop variable: the last station is the one to check here
+    # save_station is mocked, so the names callback is only called here, after the loop has finished. It reads the
+    # loop variable "station", which by now is the last station (Montoz): check that one.
     names = provider.save_station.call_args_list[1].kwargs["names"]
     assert names(StationNames("Tavannes", "Tavannes BE")) == StationNames("Montoz", "Tavannes BE")
     assert names(StationNames(None, None)) == StationNames("Montoz", "Montoz")
