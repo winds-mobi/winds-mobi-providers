@@ -24,6 +24,17 @@ def parse_dms(dms):
     return lat
 
 
+def fetch_xml(url, connect_timeout, read_timeout):
+    response = requests.get(url, timeout=(connect_timeout, read_timeout))
+    response.raise_for_status()
+    if not response.content.strip():
+        raise ProviderException(f"Empty response from '{url}' (HTTP {response.status_code})")
+    try:
+        return etree.fromstring(response.content)
+    except etree.XMLSyntaxError as e:
+        raise ProviderException(f"Invalid XML from '{url}': {e} (content: {response.content[:200]!r})") from e
+
+
 class FgaType1StationParser:
     url_pattern = "https://meteo-oberwallis.ch/wetter/{}/daten.xml"
 
@@ -32,9 +43,7 @@ class FgaType1StationParser:
         self._station = None
 
     def parse(self, connect_timeout, read_timeout):
-        response = requests.get(self.url, timeout=(connect_timeout, read_timeout))
-        response.raise_for_status()
-        self._station = etree.fromstring(response.content).find("./station")
+        self._station = fetch_xml(self.url, connect_timeout, read_timeout).find("./station")
 
     def name(self):
         return self._get_value("./station/station")
@@ -93,9 +102,7 @@ class FgaType2StationParser:
         self._station = None
 
     def parse(self, connect_timeout, read_timeout):
-        response = requests.get(self.url, timeout=(connect_timeout, read_timeout))
-        response.raise_for_status()
-        self._station = etree.fromstring(response.content).find("./station")
+        self._station = fetch_xml(self.url, connect_timeout, read_timeout).find("./station")
 
     def name(self):
         return self.station_name
@@ -146,9 +153,7 @@ class LorawistaParser:
         self._station = None
 
     def parse(self, connect_timeout, read_timeout):
-        response = requests.get(self.url, timeout=(connect_timeout, read_timeout))
-        response.raise_for_status()
-        self._station = etree.fromstring(response.content)
+        self._station = fetch_xml(self.url, connect_timeout, read_timeout)
 
     def name(self):
         return self._station.findtext("stationname")
