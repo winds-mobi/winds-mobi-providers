@@ -1,6 +1,7 @@
 from unittest import mock
 
 import pytest
+import requests
 
 from providers.burnair import Burnair
 from winds_mobi_provider import StationNames, StationStatus
@@ -83,7 +84,8 @@ def test_missing_altitude_is_left_to_winds_mobi(provider, feed):
 def test_station_names(provider, feed):
     provider.process_data()
 
-    # The lambda closes over the loop variable: the last station is the one to check here
+    # save_station is mocked, so the names callback is only called here, after the loop has finished. It reads the
+    # loop variable "station", which by now is the last station (Montoz): check that one.
     names = provider.save_station.call_args_list[1].kwargs["names"]
     assert names(StationNames("Tavannes", "Tavannes BE")) == StationNames("Montoz", "Tavannes BE")
     assert names(StationNames(None, None)) == StationNames("Montoz", "Montoz")
@@ -107,6 +109,41 @@ def test_known_measures_are_skipped(provider, feed):
 
     _, measures = provider.insert_measures.call_args_list[0].args
     assert [measure["_id"] for measure in measures] == [1793872200]
+
+
+def test_measures_with_missing_values_are_skipped(provider):
+    feed = {
+        "stations": [
+            {
+                **FEED["stations"][0],
+                "historic": [
+                    {"_id": 1793872200, "w-dir": 226, "w-avg": None, "w-max": 4},
+                    {"_id": 1793871600, "w-dir": 220, "w-avg": 2, "w-max": 5},
+                ],
+            }
+        ]
+    }
+    with mock.patch("providers.burnair.requests.get") as get:
+        get.return_value.json.return_value = feed
+        provider.log = mock.Mock()
+
+        provider.process_data()
+
+    _, measures = provider.insert_measures.call_args_list[0].args
+    assert [measure["_id"] for measure in measures] == [1793871600]
+    provider.log.exception.assert_not_called()
+
+
+def test_http_error_is_logged_and_saves_nothing(provider):
+    with mock.patch("providers.burnair.requests.get") as get:
+        get.return_value.raise_for_status.side_effect = requests.HTTPError("503 Server Error")
+        provider.log = mock.Mock()
+
+        provider.process_data()
+
+    get.return_value.json.assert_not_called()
+    provider.save_station.assert_not_called()
+    assert "503 Server Error" in provider.log.exception.call_args.args[0]
 
 
 def test_failing_station_does_not_stop_the_others(provider, feed):
