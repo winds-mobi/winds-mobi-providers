@@ -13,10 +13,12 @@ class Burnair(Provider):
         try:
             # Public feed, licensed under CC BY 4.0: see the "license" key of the file. A station is only listed while
             # it has a measure from the last hour, and "historic" holds that hour, newest first.
-            data = requests.get(
+            response = requests.get(
                 "https://static.burnair.cloud/meteo/burnair-stations.json",
                 timeout=(self.connect_timeout, self.read_timeout),
-            ).json()
+            )
+            response.raise_for_status()
+            data = response.json()
             for station in data["stations"]:
                 try:
                     longitude, latitude = station["loc"]["coordinates"]

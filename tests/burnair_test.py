@@ -1,6 +1,7 @@
 from unittest import mock
 
 import pytest
+import requests
 
 from providers.burnair import Burnair
 from winds_mobi_provider import StationNames, StationStatus
@@ -130,6 +131,18 @@ def test_measures_with_missing_values_are_skipped(provider):
     _, measures = provider.insert_measures.call_args_list[0].args
     assert [measure["_id"] for measure in measures] == [1793871600]
     provider.log.exception.assert_not_called()
+
+
+def test_http_error_is_logged_and_saves_nothing(provider):
+    with mock.patch("providers.burnair.requests.get") as get:
+        get.return_value.raise_for_status.side_effect = requests.HTTPError("503 Server Error")
+        provider.log = mock.Mock()
+
+        provider.process_data()
+
+    get.return_value.json.assert_not_called()
+    provider.save_station.assert_not_called()
+    assert "503 Server Error" in provider.log.exception.call_args.args[0]
 
 
 def test_failing_station_does_not_stop_the_others(provider, feed):
