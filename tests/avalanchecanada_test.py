@@ -140,11 +140,13 @@ def test_inserts_new_measures_oldest_first(provider):
     assert measure["hum"] == 81.5
 
 
-def test_recent_dates_are_rounded_to_the_hour():
+def test_recent_dates_change_every_run():
     assert recent_dates(arrow.get("2026-12-08T06:14:09Z")) == {
-        "fromDate": "2026-12-08T00:00:00Z",
-        "toDate": "2026-12-08T07:00:00Z",
+        "fromDate": "2026-12-08T00:15:00Z",
+        "toDate": "2026-12-08T06:15:00Z",
     }
+    assert recent_dates(arrow.get("2026-12-08T06:15:00Z"))["toDate"] == "2026-12-08T06:20:00Z"
+    assert recent_dates(arrow.get("2026-12-08T06:59:30Z"))["toDate"] == "2026-12-08T07:00:00Z"
 
 
 def test_requests_only_recent_measurements(provider):

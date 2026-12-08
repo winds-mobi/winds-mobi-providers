@@ -11,6 +11,9 @@ names the original owner.
 - `/stations/{id}/measurements?fromDate=...&toDate=...` returns the hourly measurements of one station (the last 7
   days when no dates are given). Wind speeds are in km/h.
 
+Measures are stamped on the hour and published 0 to ~80 minutes later, depending on the station. The provider runs
+every 5 minutes to show each new measure soon after it's published.
+
 Terms: waiting for Avalanche Canada's written agreement, see https://github.com/winds-mobi/winds-mobi-providers/issues/180
 """
 
@@ -26,17 +29,22 @@ API_URL = "https://weather.prod.avalanche.ca"
 # Measurements are hourly: fetching the last few hours is enough to fill short gaps
 RECENT_HOURS = 6
 
+# The provider runs every 5 minutes: the request dates change with each run
+RUN_MINUTES = 5
+
 
 def recent_dates(now: arrow.Arrow) -> dict:
     """`fromDate`/`toDate` covering the last RECENT_HOURS hours.
 
-    The API ignores `fromDate` without `toDate`, and `toDate` is exclusive. Both are rounded to the hour so the
-    requests can be served from Avalanche Canada's CDN cache.
+    The API ignores `fromDate` without `toDate`, and `toDate` is exclusive. The responses are cached by CloudFront
+    (without a Cache-Control header), so the dates must change on every run, otherwise a cached response would hide
+    the measure published since. They are rounded to RUN_MINUTES so a run's ~160 requests stay consistent.
     """
-    hour = now.to("UTC").floor("hour")
+    to_date = now.to("UTC").floor("minute")
+    to_date = to_date.shift(minutes=RUN_MINUTES - to_date.minute % RUN_MINUTES)
     return {
-        "fromDate": hour.shift(hours=-RECENT_HOURS).format("YYYY-MM-DDTHH:mm:ss[Z]"),
-        "toDate": hour.shift(hours=1).format("YYYY-MM-DDTHH:mm:ss[Z]"),
+        "fromDate": to_date.shift(hours=-RECENT_HOURS).format("YYYY-MM-DDTHH:mm:ss[Z]"),
+        "toDate": to_date.format("YYYY-MM-DDTHH:mm:ss[Z]"),
     }
 
 
