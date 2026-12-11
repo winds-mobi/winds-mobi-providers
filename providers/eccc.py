@@ -1,67 +1,36 @@
-import re
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import arrow
 import requests
-from lxml import etree
 
 from winds_mobi_provider import Q_, Pressure, Provider, ProviderException, StationNames, StationStatus, ureg
 
-# Environment and Climate Change Canada (ECCC) surface observations (SWOB): ECCC's own stations, NAV CANADA's, and
-# ~35 partner networks (provincial transport, forestry and agriculture ministries, Parks Canada, ...).
+# Environment and Climate Change Canada (ECCC) surface observations (SWOB) from the GeoMet OGC API: ECCC's own
+# stations, NAV CANADA's, and the partner networks the API carries (provincial forestry, Parks Canada, ...). Partner
+# networks that are only on the Datamart (one request per station and observation) are deliberately left out.
 #
 # Licence: ECCC Data Servers End-use Licence (https://eccc-msc.github.io/open-data/licence/readme_en/). Free to use
-# and redistribute, partner data included, provided the originator is attributed: each observation carries its
-# attribution notice in `data_attrib_not`, and the station name ends with the originator's code, e.g. "(BC-TRAN)".
+# and redistribute, partner data included, provided the originator is attributed: the station name ends with the
+# originator's code, e.g. "(BC-FOR)".
 #
-# Two sources, same SWOB element names:
-# - the GeoMet OGC API (`swob-realtime`): one paged query returns every station it carries;
-# - the Datamart (one directory per station, one XML file per observation) for the partner networks the OGC API
-#   doesn't carry. Checked 2026-12-11: BC-TRAN, AB-MAI, BC-MAF, MB-*, NB-*, ... are missing from the OGC API.
-#
-# Scheduling: one job every 10 minutes. Each run reads what changes fast, and every ~30 minutes also the rest:
-# - every run: the ~370 minutely stations at each 10-minute mark (their record carries a rolling 10-minute average,
-#   one small query per mark), the OGC API's last minutes, and the road-weather networks (2-6 minutes, newest file);
-# - every ~30 minutes: the OGC API's last hours (hourly stations, published up to ~1 hour late) and the hourly
-#   Datamart networks (published up to ~5 hours late).
+# Each run (every 10 minutes) makes ~5 requests:
+# - the ~370 minutely stations, at each 10-minute mark of the last 30 minutes: their record carries a rolling
+#   10-minute average, so one small query per mark gives a real 10-minute value;
+# - every other record of the last 2 hours: mostly hourly stations, published up to ~1 hour late.
 #
 # Duplicates: one winds.mobi station per physical station. Airports send an AUTO and a MAN report under two MSC ids,
 # so stations are keyed by their ICAO code when they have one. Stations the METAR provider already has are skipped.
 # Other co-located stations are left to the nightly `find_duplicates` admin job.
 OGC_URL = "https://api.weather.gc.ca/collections/swob-realtime/items"
-DATAMART_URL = "https://dd.weather.gc.ca/today/observations/swob-ml/partners"
 PAST_CONDITIONS_URL = "https://weather.gc.ca/past_conditions/index_{lang}.html?station={tc_id}"
-# Road weather, an observation every 2-6 minutes: read every run, newest file only (winds.mobi shows ~10 minutes)
-FAST_DATAMART_NETWORKS = ("nb-rwin", "ns-rwin", "pe-rwin")
-HOURLY_DATAMART_NETWORKS = (
-    "ab_agriculture",
-    "bc-RioTinto",
-    "bc-agriculture",
-    "bc-crd",
-    "bc-env-aq",
-    "bc-mvrd",
-    "bc-tran",
-    "dnd-ccg-lighthouse",
-    "mb-firewx",
-    "mb_agriculture",
-    "nb-firewx",
-    "nt-forestry",
-    "on-trca",
-    "on_water",
-)
-FAST_LOOKBACK = timedelta(minutes=30)
-# Hourly data is published up to ~1 hour late (OGC API), up to ~5 hours for some Datamart networks (mb_agriculture,
-# nb-firewx). Datamart files already stored are not downloaded again.
-HOURLY_LOOKBACK = timedelta(hours=3)
-HOURLY_DATAMART_LOOKBACK = timedelta(hours=6)
-HOURLY_EVERY = timedelta(minutes=25)  # with the 10-minute schedule: every third run
-MINUTELY_MARK = timedelta(minutes=10)
 OGC_PAGE_SIZE = 10000
+LOOKBACK = timedelta(hours=2)
+MINUTELY_LOOKBACK = timedelta(minutes=30)
+MINUTELY_MARK = timedelta(minutes=10)
 
 # Wind averaging windows, preferred first: winds.mobi shows 10-minute averages
 WIND_WINDOWS = ("pst10mts", "pst2mts", "pst1mt", "pst1hr")
-# Anemometer at 10 m, unspecified height, or at the precipitation gauge (~2 m, AB-MAI)
+# Anemometer at 10 m, unspecified height, or at the precipitation gauge (~2 m)
 WIND_HEIGHTS = ("10m_", "", "pcpn_gag_")
 FALLBACK_GUSTS = (
     "max_wnd_spd_10m_pst1hr",
@@ -77,15 +46,7 @@ FALLBACK_DIRECTIONS = (
     "wnd_dir_max_spd_2m_pst1hr",
 )
 
-METADATA = (
-    "msc_id",
-    "stn_nam",
-    "date_tm",
-    "data_pvdr",
-    "data_attrib_not",
-    "icao_stn_id",
-    "tc_id",
-)
+METADATA = ("msc_id", "stn_nam", "date_tm", "data_pvdr", "icao_stn_id", "tc_id")
 MEASURES = (
     "air_temp",
     "rel_hum",
@@ -104,7 +65,6 @@ MEASURES = (
 
 
 def to_number(value) -> float | None:
-    """SWOB values are numbers in the OGC API, strings in the XML, and "MSNG" when missing."""
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -113,19 +73,8 @@ def to_number(value) -> float | None:
         return None
 
 
-def get_wind(observation: dict) -> tuple[float, float, float] | None:
-    """(average km/h, direction °, maximum km/h) from the preferred averaging window available, or None."""
-    wind = find_wind(observation)
-    return wind[1:] if wind else None
-
-
-def wind_rank(observation: dict) -> int:
-    """Lower is better: the index of the averaging window the wind comes from."""
-    wind = find_wind(observation)
-    return wind[0] if wind else len(WIND_WINDOWS)
-
-
 def find_wind(observation: dict) -> tuple[int, float, float, float] | None:
+    """(window rank, average km/h, direction °, maximum km/h) from the preferred averaging window, or None."""
     for rank, window in enumerate(WIND_WINDOWS):
         for height in WIND_HEIGHTS:
             average = to_number(observation.get(f"avg_wnd_spd_{height}{window}"))
@@ -139,6 +88,18 @@ def find_wind(observation: dict) -> tuple[int, float, float, float] | None:
             maximum = next((v for v in (to_number(observation.get(k)) for k in gusts) if v is not None), None)
             return rank, average, direction, max(average, maximum) if maximum is not None else average
     return None
+
+
+def get_wind(observation: dict) -> tuple[float, float, float] | None:
+    """(average km/h, direction °, maximum km/h), or None."""
+    wind = find_wind(observation)
+    return wind[1:] if wind else None
+
+
+def wind_rank(observation: dict) -> int:
+    """Lower is better: the index of the averaging window the wind comes from."""
+    wind = find_wind(observation)
+    return wind[0] if wind else len(WIND_WINDOWS)
 
 
 def get_icao(observation: dict) -> str | None:
@@ -160,30 +121,11 @@ def clean_name(name: str) -> str:
     return name.title() if name.isupper() else name
 
 
-def parse_ogc_feature(feature: dict) -> dict:
+def parse_feature(feature: dict) -> dict:
     observation = {key.removesuffix("-value"): value for key, value in feature["properties"].items()}
     longitude, latitude, *elevation = feature["geometry"]["coordinates"]
     observation.update(lat=latitude, long=longitude, stn_elev=elevation[0] if elevation else None)
     return observation
-
-
-def parse_swob_xml(content: bytes) -> dict:
-    observation = {}
-    for element in etree.fromstring(content).iter("{*}element"):
-        observation.setdefault(element.get("name"), element.get("value"))
-    return observation
-
-
-# "2026-12-11-1900-bc-tran-11092-AUTO-swob.xml", "2026-12-11-1900-...-AUTO-CCA-swob.xml" (correction),
-# "20261211T2030Z_DND-CCG_SWOB_1060901.xml" (lighthouses)
-DATAMART_FILE = re.compile(r"(\d{4})-?(\d\d)-?(\d\d)[-T](\d\d)(\d\d)")
-
-
-def datamart_file_time(file_name: str) -> datetime | None:
-    match = DATAMART_FILE.match(file_name)
-    if not match:
-        return None
-    return datetime(*map(int, match.groups()), tzinfo=UTC)
 
 
 class Eccc(Provider):
@@ -196,17 +138,14 @@ class Eccc(Provider):
         response.raise_for_status()
         return response
 
-    def ogc_properties(self) -> str:
+    def get_properties(self) -> str:
         # Only ask for the properties we use (the full records are 10x bigger). The API refuses unknown ones.
-        if not hasattr(self, "_ogc_properties"):
-            queryables = self.get(f"{OGC_URL.removesuffix('/items')}/queryables", params={"f": "json"}).json()
-            wanted = [f"{key}-value" for key in METADATA] + list(MEASURES)
-            self._ogc_properties = ",".join(p for p in wanted if p in queryables["properties"])
-        return self._ogc_properties
+        queryables = self.get(f"{OGC_URL.removesuffix('/items')}/queryables", params={"f": "json"}).json()
+        wanted = [f"{key}-value" for key in METADATA] + list(MEASURES)
+        return ",".join(p for p in wanted if p in queryables["properties"])
 
-    def fetch_ogc(self, start: datetime, end: datetime | None = None, minutely: bool = False) -> list[dict]:
-        """Records between start and end, or at the instant `start` if no end."""
-        period = f"{start:%Y-%m-%dT%H:%M:%SZ}" + (f"/{end:%Y-%m-%dT%H:%M:%SZ}" if end else "")
+    def fetch(self, properties: str, period: str, minutely: bool) -> list[dict]:
+        """Records of a period ("start/end") or at an instant."""
         observations = []
         offset = 0
         while True:
@@ -216,67 +155,29 @@ class Eccc(Provider):
                     "f": "json",
                     "datetime": period,
                     "_is-minutely_obs-value": "true" if minutely else "false",
-                    "properties": self.ogc_properties(),
+                    "properties": properties,
                     "limit": OGC_PAGE_SIZE,
                     "offset": offset,
                 },
             ).json()
             features = data.get("features", [])
-            observations.extend(parse_ogc_feature(feature) for feature in features)
+            observations.extend(parse_feature(feature) for feature in features)
             offset += len(features)
             if not features or offset >= data.get("numberMatched", 0):
                 return observations
 
-    def list_links(self, url: str, pattern: str) -> list[str]:
-        return re.findall(pattern, self.get(url).text)
-
-    def fetch_datamart_station(self, station_url: str, start: datetime, max_files: int | None = None) -> list[dict]:
-        """Observations since `start`, newest first. Older files are only downloaded if not stored yet."""
-        files = [
-            (time, "-CC" in name, name)
-            for name in self.list_links(station_url, r'href="([^"/?]+\.xml)"')
-            if (time := datamart_file_time(name))
-        ]
-        observations = []
-        seen_times = set()
-        # Newest first, and for the same time the latest correction ("-CCA-", "-CCB-") before the original
-        for time, _, file_name in sorted(files, reverse=True):
-            if time < start:
-                break
-            if time in seen_times:
-                continue
-            seen_times.add(time)
-            if max_files is not None and len(observations) >= max_files:
-                break
-            if observations and self.has_measure(
-                {"_id": self.get_station_id(station_key(observations[0]))}, int(time.timestamp())
-            ):
-                break
-            observations.append(parse_swob_xml(self.get(station_url + file_name).content))
-        return observations
-
-    def fetch_datamart(
-        self, networks: tuple[str, ...], start: datetime, end: datetime, max_files: int | None = None
-    ) -> list[dict]:
-        days = sorted({f"{start:%Y%m%d}", f"{end:%Y%m%d}"})
-        station_urls = []
-        for network in networks:
-            for day in days:
-                url = f"{DATAMART_URL}/{network}/{day}/"
-                try:
-                    station_urls.extend(url + name for name in self.list_links(url, r'href="([^"?/][^"]*/)"'))
-                except requests.RequestException as e:
-                    self.log.warning(f"Unable to list Datamart network '{network}' for {day}: {e}")
-
-        def fetch(url):
+    def fetch_all(self, now: datetime) -> list[dict]:
+        properties = self.get_properties()
+        observations = self.fetch(properties, f"{now - LOOKBACK:%Y-%m-%dT%H:%M:%SZ}/{now:%Y-%m-%dT%H:%M:%SZ}", False)
+        step = MINUTELY_MARK.total_seconds()
+        mark = datetime.fromtimestamp(now.timestamp() // step * step, UTC)
+        while mark > now - MINUTELY_LOOKBACK:
             try:
-                return self.fetch_datamart_station(url, start, max_files)
-            except Exception as e:
-                self.log.warning(f"Unable to fetch Datamart station '{url}': {e}")
-                return []
-
-        with ThreadPoolExecutor(max_workers=8) as executor:
-            return [observation for result in executor.map(fetch, station_urls) for observation in result]
+                observations += self.fetch(properties, f"{mark:%Y-%m-%dT%H:%M:%SZ}", True)
+            except requests.RequestException as e:
+                self.log.warning(f"Unable to fetch the minutely stations at {mark:%H:%M}: {e}")
+            mark -= MINUTELY_MARK
+        return observations
 
     def get_station_url(self, observation: dict) -> str | dict:
         """ECCC's past 24 hours page for stations with a Transport Canada id (ECCC's own, NAV CANADA), else the
@@ -284,28 +185,28 @@ class Eccc(Provider):
         icao = get_icao(observation)
         if not icao or not icao.startswith("C") or len(icao) != 4:
             return self.provider_url
-        tc_id = icao[1:]
+        tc_id = icao[1:].lower()
         return {
-            "default": PAST_CONDITIONS_URL.format(lang="e", tc_id=tc_id.lower()),
-            "en": PAST_CONDITIONS_URL.format(lang="e", tc_id=tc_id.lower()),
-            "fr": PAST_CONDITIONS_URL.format(lang="f", tc_id=tc_id.lower()),
+            "default": PAST_CONDITIONS_URL.format(lang="e", tc_id=tc_id),
+            "en": PAST_CONDITIONS_URL.format(lang="e", tc_id=tc_id),
+            "fr": PAST_CONDITIONS_URL.format(lang="f", tc_id=tc_id),
         }
 
     def save(self, key: str, observations: list[dict], metar_ids: set[str]):
+        if f"metar-{key}" in metar_ids:
+            # Already on winds.mobi through the METAR provider
+            return
         # For each time, the observation with the best wind: an airport's AUTO report (10-minute average) rather
-        # than its MAN report (2-minute average), a minutely record rather than none
+        # than its MAN report (2-minute average)
         best: dict[str, dict] = {}
         for observation in observations:
             time = observation["date_tm"]
             if time not in best or wind_rank(observation) < wind_rank(best[time]):
                 best[time] = observation
-        observations = [o for o in best.values() if get_wind(o)]
+        observations = sorted((o for o in best.values() if get_wind(o)), key=lambda o: o["date_tm"])
         if not observations:
             return
-        if f"metar-{key}" in metar_ids:
-            # Already on winds.mobi through the METAR provider
-            return
-        latest = max(observations, key=lambda o: o["date_tm"])
+        latest = observations[-1]
 
         short_name = clean_name(latest["stn_nam"])
         data_provider = latest.get("data_pvdr") or "ECCC"
@@ -320,7 +221,7 @@ class Eccc(Provider):
         )
 
         measures = []
-        for observation in sorted(observations, key=lambda o: o["date_tm"]):
+        for observation in observations:
             measure_key = arrow.get(observation["date_tm"]).int_timestamp
             if self.has_measure(station, measure_key):
                 continue
@@ -349,52 +250,17 @@ class Eccc(Provider):
                 self.log.warning(f"Error while processing measure '{measure_key}' for station '{station['_id']}': {e}")
         self.insert_measures(station, measures)
 
-    def fetch(self, now: datetime, hourly: bool) -> list[dict]:
-        observations = []
-
-        def collect(name, fetch):
-            try:
-                observations.extend(fetch())
-            except Exception as e:
-                self.log.exception(f"Error while fetching {name}: {e}")
-
-        # Minutely stations, at each 10-minute mark of the lookback
-        mark = datetime.fromtimestamp(
-            now.timestamp() // MINUTELY_MARK.total_seconds() * MINUTELY_MARK.total_seconds(), UTC
-        )
-        while mark > now - FAST_LOOKBACK:
-            collect(f"the OGC API at {mark:%H:%M}", lambda mark=mark: self.fetch_ogc(mark, minutely=True))
-            mark -= MINUTELY_MARK
-        lookback = HOURLY_LOOKBACK if hourly else FAST_LOOKBACK
-        collect("the OGC API", lambda: self.fetch_ogc(now - lookback, now))
-        collect(
-            "the fast Datamart networks",
-            lambda: self.fetch_datamart(FAST_DATAMART_NETWORKS, now - FAST_LOOKBACK, now, max_files=1),
-        )
-        if hourly:
-            collect(
-                "the hourly Datamart networks",
-                lambda: self.fetch_datamart(HOURLY_DATAMART_NETWORKS, now - HOURLY_DATAMART_LOOKBACK, now),
-            )
-        return observations
-
     def process_data(self):
         self.log.info("Processing ECCC data...")
         try:
-            now = datetime.now(UTC)
-            # The slow part (hourly stations) at most every HOURLY_EVERY, whatever the schedule
-            hourly = bool(self.redis.set("eccc/hourly", 1, nx=True, ex=int(HOURLY_EVERY.total_seconds())))
             metar_ids = {s["_id"] for s in self.mongo_db.stations.find({"pv-code": "metar"}, {"_id": 1})}
+            observations = self.fetch_all(datetime.now(UTC))
 
-            observations = self.fetch(now, hourly)
             by_station: dict[str, list[dict]] = {}
             for observation in observations:
                 if observation.get("msc_id") and observation.get("date_tm") and observation.get("stn_nam"):
                     by_station.setdefault(station_key(observation), []).append(observation)
-            self.log.info(
-                f"{'Hourly' if hourly else 'Fast'} run: "
-                f"{len(observations)} observations from {len(by_station)} stations"
-            )
+            self.log.info(f"{len(observations)} observations from {len(by_station)} stations")
 
             for key, station_observations in by_station.items():
                 try:
