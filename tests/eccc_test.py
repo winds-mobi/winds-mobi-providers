@@ -111,7 +111,7 @@ def test_partner_station(provider):
     provider.save("BC_WMB_117", [observation], metar_ids=set())
 
     kwargs = provider.save_station.call_args.kwargs
-    assert kwargs["url"] == provider.provider_url  # no link to the originating agency's station page
+    assert kwargs["url"] == "https://api.weather.gc.ca/collections/swob-realtime"  # no station page anywhere
     assert kwargs["names"](mock.Mock(name=None)).name == "Sierra (BC-FOR)"
 
 

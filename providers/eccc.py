@@ -23,6 +23,8 @@ from winds_mobi_provider import Q_, Pressure, Provider, ProviderException, Stati
 # Other co-located stations are left to the nightly `find_duplicates` admin job.
 OGC_URL = "https://api.weather.gc.ca/collections/swob-realtime/items"
 PAST_CONDITIONS_URL = "https://weather.gc.ca/past_conditions/index_{lang}.html?station={tc_id}"
+# Partner stations have no page at ECCC, and the data has no link to the originating agency's station page
+SOURCE_URL = "https://api.weather.gc.ca/collections/swob-realtime"
 OGC_PAGE_SIZE = 10000
 LOOKBACK = timedelta(hours=2)
 MINUTELY_LOOKBACK = timedelta(minutes=30)
@@ -181,10 +183,10 @@ class Eccc(Provider):
 
     def get_station_url(self, observation: dict) -> str | dict:
         """ECCC's past 24 hours page for stations with a Transport Canada id (ECCC's own, NAV CANADA), else the
-        licence: the data has no link to the originating agency's own station page."""
+        data source."""
         icao = get_icao(observation)
         if not icao or not icao.startswith("C") or len(icao) != 4:
-            return self.provider_url
+            return SOURCE_URL
         tc_id = icao[1:].lower()
         return {
             "default": PAST_CONDITIONS_URL.format(lang="e", tc_id=tc_id),
