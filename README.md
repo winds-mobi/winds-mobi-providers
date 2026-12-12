@@ -80,5 +80,8 @@ You know good quality weather stations that would be useful for many paraglider 
 Awesome! Fork this repository and open a pull request with your new provider code. It's easy, look at the following
 example: [providers/myexample.py](providers/myexample.py)
 
+Before you start, check the data source against [Rating a new data source](docs/provider-rating.md): above all, the
+licence must allow winds.mobi to show the data publicly. The pull request template asks for the scorecard.
+
 ## Licensing
 winds.mobi is licensed under the AGPL License, Version 3.0. See [LICENSE.txt](LICENSE.txt)
