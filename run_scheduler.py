@@ -55,6 +55,7 @@ def run_scheduler():
         ("providers.borntofly:borntofly", 5),
         ("providers.burnair:burnair", 5),
         ("providers.ffvl:ffvl", 5),
+        ("providers.grafcan:grafcan", 10),
         ("providers.gxaircom:gxaircom", 5),
         ("providers.holfuy:holfuy", 5),
         ("providers.iweathar:iweathar", 5),
