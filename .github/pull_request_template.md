@@ -15,7 +15,7 @@
 | **Licence and permission** (0–4, 0 is a blocker) | <!-- link to the licence, or how the owner gave permission --> | |
 | **Stations** (0–3), new to winds.mobi | <!-- how many stations with wind, minus those already on winds.mobi --> | |
 | **Requests** (−2 to +2) per run | <!-- e.g. "1 request for all 160 stations" --> | |
-| **Freshness** (0–1) | <!-- e.g. "10-minute averages, ~5 min late" --> | |
+| **Freshness** (0–1) | <!-- e.g. "10-minute readings, published ~5 min late" --> | |
 | **Stability** (−1 to +1) | <!-- official API / undocumented JSON / HTML scraping --> | |
 | **Wind data** (−1 to 0) | <!-- average, direction and gust available? --> | |
 | **Flying-site coverage** (0 to +2) | <!-- which take-off or landing areas does it cover? --> | |

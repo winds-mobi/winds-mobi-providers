@@ -20,7 +20,7 @@ matters and the provider can't be merged.
 | **Licence and permission** | 0–4 | **4**: an open licence that covers our use (e.g. CC BY 4.0), and we meet its conditions (attribution, no endorsement, …) · **3**: written permission from the owner · **1–2**: permission offered but not confirmed in writing, or unclear terms · **0**: none, or the terms forbid our use. **Blocker.** |
 | **Stations** | 0–3 | Stations with wind that are **new** to winds.mobi, i.e. not already there through another provider (e.g. METAR): **0**: under 20 · **1**: 20–99 · **2**: 100–499 · **3**: 500+ |
 | **Requests** | −2 to +2 | HTTP requests per run: **+2**: a handful for all stations (bulk API) · **+1**: a few per batch of stations · **−1**: one per station · **−2**: more than one per station |
-| **Freshness** | 0–1 | Age of the latest reading when we fetch it: **1**: 10 minutes or less · **0.5**: about an hour · **0**: older |
+| **Freshness** | 0–1 | How often readings come, including the publishing delay: **1**: every 20 minutes or better · **0.5**: about hourly (up to 90 minutes) · **0**: less often |
 
 ## Adjustments
 
