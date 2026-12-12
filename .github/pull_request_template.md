@@ -12,7 +12,7 @@
 
 | Criterion | Evidence | Points |
 |---|---|---|
-| **Licence and permission** (0–4, 0 is a blocker) | <!-- link to the licence, or how the owner gave permission --> | |
+| **Licence and permission** (−99 or 1–4) | <!-- link to the licence, or how the owner gave permission --> | |
 | **Stations** (0–3), new to winds.mobi | <!-- how many stations with wind, minus those already on winds.mobi --> | |
 | **Requests** (−2 to +2) per run | <!-- e.g. "1 request for all 160 stations" --> | |
 | **Freshness** (0–1) | <!-- e.g. "10-minute readings, published ~5 min late" --> | |
@@ -24,8 +24,7 @@
 ### Checklist
 
 - [ ] The provider is added to `run_scheduler.py`
-- [ ] API keys come from `settings.py` and `compose.yaml`, never from the code, and don't end up in URLs or logs
+- [ ] API keys, if the source needs any, come from `settings.py` and `compose.yaml`, never from the code, and don't end up in URLs or logs
 - [ ] Units are explicit (`Q_(value, ureg....)`), including pressure
-- [ ] Each station links to a public page (not an API endpoint that needs a key)
+- [ ] Each station links to the most representative public page for its data: the station's own page, else the source's data page, else the provider's homepage
 - [ ] Tests for the parsing (`tests/<provider>_test.py`)
-- [ ] I ran the provider once against the real source

@@ -8,16 +8,11 @@ The scheme was first used for the Canadian sources in
 [#180](https://github.com/winds-mobi/winds-mobi-providers/issues/180) and proposed as the standard in
 [#185](https://github.com/winds-mobi/winds-mobi-providers/issues/185).
 
-## The gate: licence
-
-winds.mobi shows the data publicly, to everyone, for free. If the licence or the owner doesn't allow that, nothing else
-matters and the provider can't be merged.
-
-## Core score (0–10)
+## Core score
 
 | Criterion | Points | How |
 |---|---|---|
-| **Licence and permission** | 0–4 | **4**: an open licence that covers our use (e.g. CC BY 4.0), and we meet its conditions (attribution, no endorsement, …) · **3**: written permission from the owner · **1–2**: permission offered but not confirmed in writing, or unclear terms · **0**: none, or the terms forbid our use. **Blocker.** |
+| **Licence and permission** | −99 or 1–4 | **4**: an open licence that covers our use (e.g. CC BY 4.0), and we meet its conditions (attribution, no endorsement, …) · **3**: written permission from the owner · **1–2**: anything in between: no licence stated, unclear terms, the terms ask for written consent we don't have yet, or permission offered but not confirmed in writing · **−99**: the terms explicitly forbid redistributing the data. winds.mobi shows the data publicly, to everyone, so this sinks the score on its own. |
 | **Stations** | 0–3 | Stations with wind that are **new** to winds.mobi, i.e. not already there through another provider (e.g. METAR): **0**: under 20 · **1**: 20–99 · **2**: 100–499 · **3**: 500+ |
 | **Requests** | −2 to +2 | HTTP requests per run: **+2**: a handful for all stations (bulk API) · **+1**: a few per batch of stations · **−1**: one per station · **−2**: more than one per station |
 | **Freshness** | 0–1 | How often readings come, including the publishing delay: **1**: every 20 minutes or better · **0.5**: about hourly (up to 90 minutes) · **0**: less often |
@@ -36,7 +31,7 @@ Add these to the core score, then clamp the total to 0–10.
 
 - **7 or more**: welcome. Merge once the code review is done.
 - **4 to 6.5**: worth it, but first fix what lowers the score (often the request pattern).
-- **Under 4**, or the licence gate fails: we don't integrate it.
+- **Under 4**: we don't integrate it.
 
 These thresholds are advice, not hard rules. The maintainers decide.
 
@@ -47,7 +42,7 @@ These thresholds are advice, not hard rules. The maintainers decide.
 | ECCC, Canada | 4: ECCC open licence | 3: 760 new | +2: ~5 per run | 0.5 | stability +1 | **10** |
 | ANM, Romania | 4: CC BY 4.0 | 2: 160 | +2: 1 per run | 0.5 | stability +1, no gust −0.5 | **9** |
 | Grafcan, Canary Islands | 4: CC BY 4.0 | 1: 57 | −2: 2 per station | 1 | stability +1 | **5** |
-| Avalanche Canada | 0: needs written consent | 1 | −1: 1 per station | 0.5 | | **blocked** |
+| Avalanche Canada | 1: needs written consent | 1 | −1: 1 per station | 0.5 | | **1.5** |
 
 ## Writing the scorecard
 
