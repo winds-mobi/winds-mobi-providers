@@ -117,21 +117,14 @@ class AnmRomania(Provider):
                     if self.has_measure(winds_station, measure_key):
                         continue
 
-                    # This public endpoint has no gust field. Do not invent wind_maximum.
-                    # winds.mobi requires wind_direction, wind_average and
-                    # wind_maximum arguments. ANM does not expose gust/max wind
-                    # in this endpoint, so wind_maximum must remain None.
-                    #
-                    # If ANM has no usable wind observation, skip the measure:
-                    # winds.mobi does not accept all three mandatory wind values
-                    # as None.
-
+                    # ANM does not report gusts; use the average as a fallback
+                    # for the mandatory maximum, not as a measured gust.
                     new_measure = self.create_measure(
                         station=winds_station,
                         _id=measure_key,
                         wind_direction=wind_direction,
                         wind_average=Q_(wind_speed, ureg.meter / ureg.second),
-                        wind_maximum=None,
+                        wind_maximum=Q_(wind_speed, ureg.meter / ureg.second),
                         temperature=(Q_(temperature, ureg.degC) if temperature is not None else None),
                         pressure=(Pressure(pressure, qnh=None, qff=None) if pressure is not None else None),
                     )
