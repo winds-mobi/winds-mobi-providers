@@ -1,3 +1,4 @@
+import json
 import re
 
 import arrow
@@ -17,6 +18,7 @@ class Grafcan(Provider):
     provider_code = "grafcan"
     provider_name = "grafcan.es"
     provider_url = "https://sensores.grafcan.es"
+    location_cache_duration = 24 * 3600
 
     def __init__(self, api_key):
         super().__init__()
@@ -50,16 +52,21 @@ class Grafcan(Provider):
         return things
 
     def fetch_location(self, location_url):
-        """Fetch location details for a station."""
+        """Fetch location details for a station, cached in redis since locations rarely change."""
+        cache_key = f"{self.provider_code}/location/{location_url}"
+        if cached := self.redis.get(cache_key):
+            return json.loads(cached)
         try:
             response = requests.get(
                 location_url, headers=self.headers, timeout=(self.connect_timeout, self.read_timeout)
             )
             response.raise_for_status()
-            return response.json()
         except requests.exceptions.HTTPError as e:
             self.log.error(f"HTTP error fetching location: {e}, Response: {response.text[:500]}")
             raise
+        location = response.json()
+        self.redis.set(cache_key, json.dumps(location), ex=self.location_cache_duration)
+        return location
 
     def fetch_last_observations(self, thing_id):
         """Fetch the last observations for all datastreams of a station."""
@@ -98,7 +105,7 @@ class Grafcan(Provider):
                     if not (-180 <= longitude <= 180) or not (-90 <= latitude <= 90):
                         raise ProviderException(f"Invalid lat/lon ({latitude}, {longitude}) for station '{thing_name}'")
 
-                    altitude = 1
+                    altitude = None
                     location_name_full = location.get("name", "")
 
                     altitude_match = re.search(r"\((\d+(?:\.\d+)?)\s*m(?:eters)?\)", location_name_full, re.IGNORECASE)
@@ -106,14 +113,14 @@ class Grafcan(Provider):
                         try:
                             altitude = float(altitude_match.group(1))
                             if not (-500 <= altitude <= 9000):
-                                self.log.warning(f"Suspicious altitude {altitude}m for '{thing_name}', using default")
-                                altitude = 1
+                                self.log.warning(f"Suspicious altitude {altitude}m for '{thing_name}', ignoring it")
+                                altitude = None
                             location_name_full = re.sub(
                                 r"\s*\(\d+(?:\.\d+)?\s*m(?:eters)?\)", "", location_name_full, flags=re.IGNORECASE
                             ).strip()
                         except (ValueError, IndexError) as e:
                             self.log.debug(f"Failed to parse altitude from '{location_name_full}': {e}")
-                            altitude = thing.get("properties", {}).get("anemometer_height", 1) or 1
+                            altitude = None
 
                     if "," in location_name_full:
                         location_name = location_name_full.split(",")[-1].strip()
@@ -163,7 +170,6 @@ class Grafcan(Provider):
                         longitude,
                         status,
                         altitude=altitude,
-                        url=f"{self.provider_url}/api/v1.0/things/{thing_id}/",
                     )
                     station_id = station["_id"]
 
