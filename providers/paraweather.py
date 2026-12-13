@@ -21,12 +21,32 @@ class ParaWeather(Provider):
     provider_name = "ParaWeather"
     provider_url = "https://www.xpander.ro"
     api_url = "https://www.xpander.ro/api/"
-    max_age = 300
 
-    def process_data(self):
+    def fetch_stations(self):
         key = os.environ.get("PARAWEATHER_API_KEY")
         if not key:
             raise ProviderException("Missing PARAWEATHER_API_KEY")
+        response = None
+        try:
+            response = requests.get(
+                self.api_url,
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=(self.connect_timeout, self.read_timeout),
+                allow_redirects=False,
+            )
+            if 300 <= response.status_code < 400:
+                raise requests.RequestException("Unexpected redirect")
+            response.raise_for_status()
+            return response.json()["meteo"]
+        except (requests.RequestException, KeyError, TypeError, ValueError):
+            pass
+        finally:
+            # Do not retain credentials or authenticated response objects in traceback locals.
+            del key, response
+        # Raise outside the handler so the original request exception is not retained.
+        raise ProviderException("Unable to retrieve ParaWeather data") from None
+
+    def process_data(self):
         coordinates_file = Path(__file__).resolve().parent.parent / "paraweather-coordinates.json"
 
         if os.environ.get("PARAWEATHER_COORDINATES"):
@@ -35,9 +55,7 @@ class ParaWeather(Provider):
             with coordinates_file.open(encoding="utf-8") as f:
                 coordinates = json.load(f)
 
-        response = requests.get(self.api_url, params={"auth": key}, timeout=(self.connect_timeout, self.read_timeout))
-        response.raise_for_status()
-        stations = response.json()["meteo"]
+        stations = self.fetch_stations()
         if not isinstance(stations, dict):
             raise ProviderException("Invalid meteo object")
 
@@ -60,39 +78,47 @@ class ParaWeather(Provider):
             return
 
         valid = station.get("status", "").lower() == "online"
-        try:
-            age = float(station["age"])
-            valid = valid and math.isfinite(age) and 0 <= age <= self.max_age
-        except (KeyError, ValueError, TypeError):
-            valid = False
 
         values = None
         timestamp = None
         if valid:
+            reason = "missing data object"
             try:
                 raw = station["data"]
-                fields = ("ws", "wg", "wdn", "ta", "pa", "rh")
-                values = {field: float(raw[field]) for field in fields}
-                valid = (
-                    all(math.isfinite(x) for x in values.values())
-                    and values["ws"] >= 0
-                    and values["wg"] >= 0
-                    and 0 <= values["wdn"] <= 360
-                    and values["pa"] > 0
-                    and 0 <= values["rh"] <= 100
-                )
+                limits = {
+                    "ta": (-60, 60),
+                    "rh": (0, 100),
+                    "pa": (300, 1100),
+                    "ws": (0, 100),
+                    "wdn": (0, 360),
+                    "wg": (0, 120),
+                }
+                values = {}
+                reason = "invalid data object"
+                if not isinstance(raw, dict):
+                    raise ValueError
+                for field, (lower, upper) in limits.items():
+                    reason = f"missing or malformed {field}"
+                    if isinstance(raw.get(field), bool):
+                        raise ValueError
+                    value = float(raw[field])
+                    reason = f"non-finite or out-of-range {field}"
+                    if not math.isfinite(value) or not lower <= value <= upper:
+                        raise ValueError
+                    values[field] = value
+                reason = "invalid timestamp"
                 timestamp = int(
                     datetime.strptime(station["ts"], "%Y-%m-%d %H:%M:%S")
                     .replace(tzinfo=ZoneInfo("Europe/Bucharest"))
                     .timestamp()
                 )
-            except (KeyError, ValueError, TypeError):
+                # Treat all-zero sensor payload as suspect; keep station RED until checked.
+                reason = "suspect all-zero sensor payload"
+                if all(values[k] == 0 for k in ("ws", "wg", "wdn", "ta", "rh")):
+                    raise ValueError
+            except (KeyError, ValueError, TypeError, OverflowError):
                 valid = False
-
-        # Treat all-zero sensor payload as suspect; keep station RED until checked.
-        if valid and all(values[k] == 0 for k in ("ws", "wg", "wdn", "ta", "rh")):
-            valid = False
-            self.log.warning("Station %s: suspect all-zero sensor payload", station_id)
+                self.log.warning("Station %s: rejected measurement (%s)", station_id, reason)
 
         altitude = station.get("elevation")
         if altitude is not None:
@@ -117,7 +143,7 @@ class ParaWeather(Provider):
             wind_maximum=Q_(values["wg"], ureg.meter / ureg.second),
             temperature=Q_(values["ta"], ureg.degC),
             humidity=values["rh"],
-            pressure=Pressure(values["pa"], qnh=None, qff=None),
+            pressure=Pressure(Q_(values["pa"], ureg.hPa), qnh=None, qff=None),
         )
         self.insert_measures(saved, [measure])
 
