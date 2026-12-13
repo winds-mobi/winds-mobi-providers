@@ -255,7 +255,7 @@ class Provider:
         delta_lambda = math.radians(lon2 - lon1)
 
         # Haversine formula
-        a = math.sin(delta_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2) ** 2
+        a = min(1.0, math.sin(delta_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2) ** 2)
         c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
         distance = radius * c
@@ -266,8 +266,10 @@ class Provider:
         if coordinates:
             previous_lon, previous_lat = coordinates["loc"]["coordinates"]
             distance = self.__haversine_distance(previous_lat, previous_lon, lat, lon)
-            # Returns to the previous position if the station has not moved more than 10 meters
-            if 0 < distance < 10 / 1000:
+            # Distance == 0 means the caller already checked this exact coordinate's Redis key and missed;
+            # only fall back to the stored coordinates when the station drifted slightly (0 < distance <= 20m).
+            if 0 < distance <= 20 / 1000:
+                self.log.info(f"'{station_id}' station moved by {int(distance * 1000)} meters")
                 return previous_lat, previous_lon
         return None
 
@@ -334,30 +336,41 @@ class Provider:
         if provider_id is None:
             raise ProviderException("Missing provider_id")
         station_id = self.get_station_id(provider_id)
+        # Apply station coordinate fixes up front so distance checks, Google API caches, and timezone use them
+        fixes = self.mongo_db.stations_fix.find_one(station_id) or {}
 
-        lat = self.__to_float(latitude, 6)
-        lon = self.__to_float(longitude, 6)
+        lat = self.__to_float(fixes.get("latitude", latitude), 6)
+        lon = self.__to_float(fixes.get("longitude", longitude), 6)
         if lat is None or lon is None:
             raise ProviderException("Missing latitude or longitude")
         if lat < -90 or lat > 90 or lon < -180 or lon > 180:
             raise ProviderException(f"Invalid latitude '{lat}' or longitude '{lon}'")
 
         country_code = None
+        # Both lookups (geocoding if callable, and elevation) check the new coordinates in Redis first, then fall
+        # back to the previous MongoDB position if it is within 20m and has valid cached data. Defer updating
+        # lat/lon until the end so the second lookup still checks the new coordinates first.
+        previous_location = None
+        checked_previous_location = False
         if isinstance(names, StationNames):
             short_name, name = names
+            # No geocoding lookup needed, so it won't block keeping previous_location if elevation reuses its cache
+            use_previous_address = True
         elif callable(names):
             address_key = f"address2/{lat},{lon}"
+            use_previous_address = False
             if not self.redis.exists(address_key):
-                use_previous_location = False
-                if slightly_moved := self.__station_slightly_moved(station_id, lat, lon):
-                    # Reduce the number of calls to Google API when the station has moved slightly
-                    previous_lat, previous_lon = slightly_moved
-                    if self.redis.exists(f"address2/{previous_lat},{previous_lon}"):
-                        lat, lon = previous_lat, previous_lon
-                        address_key = f"address2/{lat},{lon}"
-                        use_previous_location = True
+                previous_location = self.__station_slightly_moved(station_id, lat, lon)
+                checked_previous_location = True
+                if previous_location:
+                    previous_lat, previous_lon = previous_location
+                    previous_address_key = f"address2/{previous_lat},{previous_lon}"
+                    # Check "json" specifically so a cached API error at the old position is not reused
+                    if self.redis.hexists(previous_address_key, "json"):
+                        address_key = previous_address_key
+                        use_previous_address = True
 
-                if not use_previous_location:
+                if not use_previous_address:
                     try:
                         result = self.__call_google_api(
                             f"https://maps.googleapis.com/maps/api/geocode/json?latlng={lat},{lon}",
@@ -389,17 +402,19 @@ class Provider:
             raise ProviderException(f"Invalid station short_name '{short_name}' or name '{name}'")
 
         alt_key = f"alt/{lat},{lon}"
+        use_previous_alt = False
         if not self.redis.exists(alt_key):
-            use_previous_location = False
-            if slightly_moved := self.__station_slightly_moved(station_id, lat, lon):
-                # Reduce the number of calls to Google API when the station has moved slightly
-                previous_lat, previous_lon = slightly_moved
-                if self.redis.exists(f"alt/{previous_lat},{previous_lon}"):
-                    lat, lon = previous_lat, previous_lon
-                    alt_key = f"alt/{lat},{lon}"
-                    use_previous_location = True
+            if not checked_previous_location:
+                previous_location = self.__station_slightly_moved(station_id, lat, lon)
+            if previous_location:
+                previous_lat, previous_lon = previous_location
+                previous_alt_key = f"alt/{previous_lat},{previous_lon}"
+                # Check "alt" specifically so a cached API error at the old position is not reused
+                if self.redis.hexists(previous_alt_key, "alt"):
+                    alt_key = previous_alt_key
+                    use_previous_alt = True
 
-            if not use_previous_location:
+            if not use_previous_alt:
                 try:
                     elevation, is_peak = self.__compute_elevation(lat, lon)
                     self.__add_redis_key(
@@ -421,6 +436,11 @@ class Provider:
             altitude = cache["alt"]
         is_peak = cache["is_peak"] == "True"
 
+        # Anchor the station at previous_location only when every executed lookup reused its cache; otherwise
+        # save the new coordinates so subsequent runs resolve against the newly cached keys.
+        if use_previous_address and use_previous_alt:
+            lat, lon = previous_location
+
         if not timezone:
             try:
                 timezone = ZoneInfo(self.timezone_finder.timezone_at(lng=lon, lat=lat))
@@ -438,7 +458,6 @@ class Provider:
         else:
             raise ProviderException("Invalid url")
 
-        fixes = self.mongo_db.stations_fix.find_one(station_id)
         station = self.__create_station(
             provider_id,
             short_name,
