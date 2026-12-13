@@ -3,10 +3,10 @@ import logging
 import math
 from collections import namedtuple
 from collections.abc import Callable
+from datetime import UTC, datetime
 from enum import Enum
 from zoneinfo import ZoneInfo
 
-import arrow
 import redis
 import requests
 import sentry_sdk
@@ -316,7 +316,7 @@ class Provider:
             "status": status,
             "country": country_code,
             "tz": timezone.key,
-            "lastSeenAt": arrow.utcnow().datetime,
+            "lastSeenAt": datetime.now(UTC),
         }
         return station
 
@@ -493,8 +493,8 @@ class Provider:
         if rain is not None:
             measure["rain"] = self.__to_rain(rain)
 
-        measure["time"] = arrow.get(measure["_id"]).datetime
-        measure["receivedAt"] = arrow.utcnow().datetime
+        measure["time"] = datetime.fromtimestamp(measure["_id"], UTC)
+        measure["receivedAt"] = datetime.now(UTC)
 
         fixes = self.mongo_db.stations_fix.find_one(station["_id"])
         if fixes and "measures" in fixes:
@@ -528,11 +528,12 @@ class Provider:
             if len(result.inserted_ids) != len(measures):
                 self.log.warning(f"{len(measures) - len(result.inserted_ids)} measure(s) not inserted")
 
-            end_date = arrow.Arrow.fromtimestamp(measures[-1]["_id"], ZoneInfo(station["tz"]))
+            end_date = datetime.fromtimestamp(measures[-1]["_id"], ZoneInfo(station["tz"]))
             self.log.info(
                 "⏱ {end_date} ({end_date_local}) '{short}'/'{name}' ({id}): {nb} values inserted".format(
-                    end_date=end_date.format("YY-MM-DD HH:mm:ssZZ"),
-                    end_date_local=end_date.to("local").format("YY-MM-DD HH:mm:ssZZ"),
+                    # [2:] drops the century to be more compact: 2026-12-13 -> 26-12-13
+                    end_date=end_date.isoformat(sep=" ", timespec="seconds")[2:],
+                    end_date_local=end_date.astimezone().isoformat(sep=" ", timespec="seconds")[2:],
                     short=station["short"],
                     name=station["name"],
                     id=station["_id"],
@@ -541,12 +542,12 @@ class Provider:
             )
 
             self.__add_last_measure(self.__measures_collection(station["_id"]), station["_id"])
-            now = arrow.utcnow()
+            now = datetime.now(UTC)
             self.__providers_collection.update_one(
                 {"_id": self.provider_code},
                 {
-                    "$set": {"name": self.provider_name, "url": self.provider_url, "lastSeenAt": now.datetime},
-                    "$setOnInsert": {"firstSeenAt": now.datetime},
+                    "$set": {"name": self.provider_name, "url": self.provider_url, "lastSeenAt": now},
+                    "$setOnInsert": {"firstSeenAt": now},
                 },
                 upsert=True,
             )

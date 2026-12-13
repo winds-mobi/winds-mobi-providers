@@ -40,7 +40,7 @@ class Windspots(Provider):
                         except ValueError as e:
                             raise ProviderException("Action=Data return invalid json response") from e
 
-                        key = int(windspots_measure["update"])
+                        key = int(windspots_measure["update"]) // 1000
                         if not self.has_measure(station, key):
                             try:
                                 measure = self.create_measure(
