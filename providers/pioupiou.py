@@ -9,7 +9,7 @@ class Pioupiou(Provider):
     provider_name = "openwindmap.org"
     provider_url = "https://www.openwindmap.org"
 
-    def get_status(self, station_id, status, location_date, location_status):
+    def get_status(self, status, location_date, location_status, station_id):
         if status == "on":
             if location_date:
                 if (arrow.utcnow().int_timestamp - location_date.int_timestamp) < 3600 * 24 * 15:
@@ -34,8 +34,9 @@ class Pioupiou(Provider):
             result = requests.get(
                 "https://api.pioupiou.fr/v1/live-with-meta/all", timeout=(self.connect_timeout, self.read_timeout)
             )
-            station_id = None
             for piou_station in result.json()["data"]:
+                piou_id = None
+                station_id = None
                 try:
                     piou_id = piou_station["id"]
                     short_name = piou_station.get("meta", {}).get("name", None)
@@ -55,7 +56,10 @@ class Pioupiou(Provider):
                         latitude,
                         longitude,
                         self.get_status(
-                            station_id, piou_station["status"]["state"], location_date, location["success"]
+                            piou_station["status"]["state"],
+                            location_date,
+                            location["success"],
+                            self.get_station_id(piou_id),
                         ),
                         url=f"{self.provider_url}/PP{piou_id}",
                     )
@@ -76,9 +80,13 @@ class Pioupiou(Provider):
                         self.insert_measures(station, measure)
 
                 except ProviderException as e:
-                    self.log.warning(f"Error while processing station '{station_id}': {e}")
+                    self.log.warning(
+                        f"Error while processing station '{station_id or self.get_station_id(piou_id)}': {e}"
+                    )
                 except Exception as e:
-                    self.log.exception(f"Error while processing station '{station_id}': {e}")
+                    self.log.exception(
+                        f"Error while processing station '{station_id or self.get_station_id(piou_id)}': {e}"
+                    )
 
         except Exception as e:
             self.log.exception(f"Error while processing Pioupiou: {e}")
