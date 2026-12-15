@@ -1,6 +1,12 @@
 import pytest
 
-from winds_mobi_provider.uwxutils import TWxUtils
+from winds_mobi_provider.uwxutils import CToF, FToC, TWxUtils
+
+
+@pytest.mark.parametrize("celsius,fahrenheit", [(-40, -40), (0, 32), (15, 59), (100, 212)])
+def test_temperature_conversion(celsius, fahrenheit):
+    assert CToF(celsius) == pytest.approx(fahrenheit)
+    assert FToC(fahrenheit) == pytest.approx(celsius)
 
 
 def test_altimeter_to_station():
