@@ -440,6 +440,16 @@ class Provider:
         # save the new coordinates so subsequent runs resolve against the newly cached keys.
         if use_previous_address and use_previous_alt:
             lat, lon = previous_location
+        else:
+            # The station is saved at the new coordinates, so copy any cache reused from previous_location to them.
+            # Otherwise the next run misses that key at the saved position and calls Google again, while the other
+            # lookup falls back to the old position: the two lookups then alternate and call Google on every run.
+            if callable(names) and use_previous_address:
+                self.__add_redis_key(
+                    f"address2/{lat},{lon}", self.redis.hgetall(address_key), self.__api_cache_duration
+                )
+            if use_previous_alt:
+                self.__add_redis_key(f"alt/{lat},{lon}", self.redis.hgetall(alt_key), self.__api_cache_duration)
 
         if not timezone:
             try:

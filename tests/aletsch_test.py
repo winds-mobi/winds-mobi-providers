@@ -1,6 +1,7 @@
 from unittest import mock
 
 import pytest
+import requests
 
 from providers.aletsch import FgaType2StationParser, LorawistaParser, fetch_xml
 from winds_mobi_provider import ProviderException
@@ -28,6 +29,21 @@ def test_fetch_xml_empty_response(get, content):
 def test_fetch_xml_invalid_xml(get):
     get.return_value = mock_response(b"<html><body>Error")
     with pytest.raises(ProviderException, match="Invalid XML from"):
+        fetch_xml(URL, 7, 30)
+
+
+@mock.patch("providers.aletsch.requests.get")
+def test_fetch_xml_http_error(get):
+    response = mock_response(b"Forbidden", status_code=403)
+    response.raise_for_status.side_effect = requests.HTTPError("403 Client Error: Forbidden")
+    get.return_value = response
+    with pytest.raises(ProviderException, match="Unable to fetch .*403"):
+        fetch_xml(URL, 7, 30)
+
+
+@mock.patch("providers.aletsch.requests.get", side_effect=requests.ConnectTimeout("Connection timed out"))
+def test_fetch_xml_timeout(get):
+    with pytest.raises(ProviderException, match="Unable to fetch .*timed out"):
         fetch_xml(URL, 7, 30)
 
 

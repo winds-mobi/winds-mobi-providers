@@ -1,7 +1,7 @@
 import arrow
 import requests
 
-from winds_mobi_provider import Q_, Pressure, Provider, StationNames, StationStatus, ureg
+from winds_mobi_provider import Q_, Pressure, Provider, ProviderException, StationNames, StationStatus, ureg
 
 
 class Gxaircom(Provider):
@@ -46,12 +46,16 @@ class Gxaircom(Provider):
                             ),
                         )
                         self.insert_measures(winds_station, measure)
+                except ProviderException as e:
+                    self.log.warning(
+                        f"Error while processing station {station['stationId']}({station['stationName']}): {e}"
+                    )
                 except Exception as e:
                     self.log.exception(
                         f"Error while processing station {station['stationId']}({station['stationName']}): {e}"
                     )
         except Exception as e:
-            self.log.exception(f"Error while processing MyProvider: {e}")
+            self.log.exception(f"Error while processing Gxaircom: {e}")
         self.log.info("...Done !")
 
 
