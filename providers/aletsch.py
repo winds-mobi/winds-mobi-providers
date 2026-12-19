@@ -25,8 +25,12 @@ def parse_dms(dms):
 
 
 def fetch_xml(url, connect_timeout, read_timeout):
-    response = requests.get(url, timeout=(connect_timeout, read_timeout))
-    response.raise_for_status()
+    try:
+        response = requests.get(url, timeout=(connect_timeout, read_timeout))
+        response.raise_for_status()
+    except requests.RequestException as e:
+        # Single-station hosts (meteo-oberwallis.ch, lorawista.ch) are often briefly down or return 403
+        raise ProviderException(f"Unable to fetch '{url}': {e}") from e
     if not response.content.strip():
         raise ProviderException(f"Empty response from '{url}' (HTTP {response.status_code})")
     try:
