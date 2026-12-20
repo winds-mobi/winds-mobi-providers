@@ -199,3 +199,33 @@ def test_haversine_antipodal_no_domain_error():
     provider, _ = _make_provider(None, {})
     distance = provider._Provider__haversine_distance(0.0, 0.0, 0.0, 180.0)
     assert distance > 20000
+
+
+def test_slightly_moving_station_stops_calling_google_after_one_lookup():
+    # A drifting station whose address is cached at the old position but whose elevation expired used to
+    # alternate forever: each run reused one cache at the old position and called Google for the other.
+    lat, lon = 46.5, 6.5
+    saved = {"loc": {"coordinates": [lon, lat]}}
+    provider, db = _make_provider(saved, {f"address2/{lat},{lon}": _geo_cache("Prev")})
+    db.stations.find_one.side_effect = lambda *args, **kwargs: saved
+
+    def save(*args, **kwargs):
+        saved["loc"] = args[1]["$set"]["loc"]
+
+    db.stations.update_one.side_effect = save
+
+    geocoding = _geo_cache("New")
+    calls = []
+
+    def google_api(url, api_name):
+        calls.append(api_name)
+        if "elevation" in url:
+            return {"results": [{"elevation": 500.0}] + [{"elevation": 500.0}] * 6}
+        return json.loads(geocoding["json"])
+
+    with mock.patch.object(provider, "_Provider__call_google_api", side_effect=google_api):
+        for step in range(1, 7):
+            jitter = step * 0.00002  # ~2.7m per run, always within 20m of the last saved position
+            provider.save_station("1", lambda n: n, lat + jitter, lon + jitter, mock.MagicMock(value="green"))
+
+    assert calls == ["Google Maps Elevation API"]
