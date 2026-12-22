@@ -1,0 +1,14 @@
+{
+  "name": "winds-mobi-providers",
+  "dockerComposeFile": [
+    "../compose.yaml",
+    "compose.yaml"
+  ],
+  "service": "devcontainer",
+  "runServices": [
+    "mongodb",
+    "redis"
+  ],
+  "workspaceFolder": "/workspaces/winds-mobi-providers",
+  "postCreateCommand": "uv sync --locked"
+}

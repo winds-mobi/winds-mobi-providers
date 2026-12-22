@@ -1,14 +1,23 @@
 FROM python:3.13.13-slim-trixie AS base
 
-RUN apt-get update; \
-    apt-get --yes --no-install-recommends install libpq5 libmariadb3
+RUN apt-get update && \
+    apt-get --yes --no-install-recommends install \
+        libpq5 \
+        libmariadb3 && \
+    rm -rf /var/lib/apt/lists/*
 
 FROM base AS python-dependencies
-COPY --from=ghcr.io/astral-sh/uv:0.12.0 /uv /uvx /bin/
 
-RUN apt-get update; \
-    apt-get --yes --no-install-recommends install build-essential pkg-config libpq-dev libmariadb-dev curl
+RUN apt-get update && \
+    apt-get --yes --no-install-recommends install \
+        build-essential \
+        curl \
+        pkg-config \
+        libpq-dev \
+        libmariadb-dev && \
+    rm -rf /var/lib/apt/lists/*
 
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /bin/
 COPY pyproject.toml uv.lock ./
 RUN uv sync --no-dev --locked
 
