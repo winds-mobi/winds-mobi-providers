@@ -1,0 +1,21 @@
+services:
+  providers:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+    volumes:
+      - .:/workspaces/winds-mobi-providers:cached
+    environment:
+      - MONGODB_URL=${MONGODB_URL:?}
+      - REDIS_URL=${REDIS_URL:?}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:?}
+      - ADMIN_DB_URL
+      - BORN_TO_FLY_VENDOR_ID
+      - BORN_TO_FLY_DEVICE_ID
+      - FFVL_API_KEY
+      - IWEATHAR_KEY
+      - KACHELMANN_API_KEY
+      - ROMMA_KEY
+      - WINDLINE_SQL_URL
+      - WINDY_API_KEY
+    command: sleep infinity

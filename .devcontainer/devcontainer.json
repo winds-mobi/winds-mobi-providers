@@ -1,0 +1,27 @@
+{
+  "name": "winds-mobi-providers",
+  "dockerComposeFile": [
+    "../compose.yaml",
+    "compose.yaml"
+  ],
+  "service": "providers",
+  "runServices": [
+    "mongodb",
+    "redis"
+  ],
+  "workspaceFolder": "/workspaces/winds-mobi-providers",
+  "mounts": [
+    "source=shadow-venv,target=${containerWorkspaceFolder}/.venv,type=volume"
+  ],
+  "postCreateCommand": "uv sync --locked",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python"
+      }
+    }
+  }
+}

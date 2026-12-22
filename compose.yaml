@@ -23,11 +23,10 @@ services:
       - .:/opt/project
     environment:
       - SENTRY_URL
-      - MONGODB_URL
-      - REDIS_URL
+      - MONGODB_URL=${MONGODB_URL:?}
+      - REDIS_URL=${REDIS_URL:?}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:?}
       - ADMIN_DB_URL
-      - GOOGLE_API_KEY
-      - PROVIDER
       - BORN_TO_FLY_VENDOR_ID
       - BORN_TO_FLY_DEVICE_ID
       - FFVL_API_KEY
@@ -36,6 +35,10 @@ services:
       - ROMMA_KEY
       - WINDLINE_SQL_URL
       - WINDY_API_KEY
+      - PROVIDER
+    env_file:
+      - path: .env.providers
+        required: false
 
 networks:
   default:
